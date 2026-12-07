@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task Manager</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f2f5fa; color: #182338; font: 16px/1.5 system-ui, sans-serif; }
+  main { width: min(38rem, calc(100% - 2rem)); margin: clamp(2rem, 9vh, 6rem) auto; }
+  h1 { font-size: clamp(2rem, 7vw, 3rem); letter-spacing: -.05em; margin: 0 0 1.25rem; }
+  section, form { background: white; border: 1px solid #dce3ee; border-radius: 1rem; padding: 1.25rem; }
+  h2 { font-size: 1.15rem; margin: 0; }
+  form { margin-bottom: 1rem; }
+  label { display: block; margin-bottom: .5rem; font-weight: 650; }
+  .controls { display: flex; flex-wrap: wrap; gap: .6rem; }
+  input, button { font: inherit; min-height: 44px; border-radius: .55rem; padding: .5rem .8rem; }
+  input { flex: 1 1 12rem; min-width: 0; border: 1px solid #8796ad; }
+  button { background: #214fbd; border: 1px solid #214fbd; color: white; font-weight: 650; cursor: pointer; }
+  :focus-visible { outline: 3px solid #5879d9; outline-offset: 3px; }
+  p { margin: .6rem 0 0; }
+  #hint, #empty { color: #52617a; }
+  #error, #load-error { color: #a12624; }
+  #error:empty, #feedback:empty { margin: 0; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { display: flex; align-items: start; justify-content: space-between; gap: 1rem; padding: .8rem 0; border-top: 1px solid #dce3ee; overflow-wrap: anywhere; }
+  li:first-child { margin-top: .75rem; }
+  .status { flex: none; border-radius: 1rem; padding: .15rem .65rem; background: #e7eeff; color: #234593; font-size: .85rem; }
+</style>
+<main>
+  <h1>Task Manager</h1>
+  <form id="task-form" novalidate>
+    <label for="title">Title</label>
+    <div class="controls">
+      <input id="title" aria-describedby="hint error" placeholder="Review lecture notes">
+      <button>Add Task</button>
+    </div>
+    <p id="hint">Use 1–60 characters.</p>
+    <p id="error" role="alert"></p>
+    <p id="feedback" role="status"></p>
+  </form>
+  <section aria-labelledby="tasks-heading">
+    <h2 id="tasks-heading">Tasks</h2>
+    <p id="empty" hidden>No tasks yet.</p>
+    <p id="load-error" role="alert" hidden>Could not load tasks. Reload the page to try again.</p>
+    <ul id="tasks"></ul>
+  </section>
+</main>
+<script>
+  const storageKey = 'task-manager.tasks.v1';
+  const form = document.querySelector('#task-form');
+  const input = document.querySelector('#title');
+  const error = document.querySelector('#error');
+  const feedback = document.querySelector('#feedback');
+  const list = document.querySelector('#tasks');
+  const empty = document.querySelector('#empty');
+  const loadError = document.querySelector('#load-error');
+
+  function validateTitle(value) {
+    const title = value.trim();
+    if (!title) return { message: 'Enter a task title.' };
+    if ([...title].length > 60) {
+      return { message: 'Task title must be 60 characters or fewer.' };
+    }
+    return { title };
+  }
+
+  function readTasks() {
+    const stored = localStorage.getItem(storageKey);
+    if (stored === null) return [];
+    const tasks = JSON.parse(stored);
+    if (!Array.isArray(tasks) || !tasks.every(task =>
+      task && typeof task.title === 'string' && task.status === 'To Do'
+    )) {
+      throw new Error('Invalid stored task list');
+    }
+    return tasks;
+  }
+
+  function saveTask(title) {
+    const task = { title, status: 'To Do' };
+    const tasks = [...readTasks(), task];
+    localStorage.setItem(storageKey, JSON.stringify(tasks));
+    return tasks;
+  }
+
+  function renderTasks(tasks) {
+    list.replaceChildren(...tasks.map(task => {
+      const item = document.createElement('li');
+      const title = document.createElement('span');
+      const status = document.createElement('span');
+      title.textContent = task.title;
+      status.textContent = task.status;
+      status.className = 'status';
+      item.append(title, status);
+      return item;
+    }));
+    empty.hidden = tasks.length > 0;
+    loadError.hidden = true;
+  }
+
+  try {
+    renderTasks(readTasks());
+  } catch {
+    loadError.hidden = false;
+  }
+
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    error.textContent = '';
+    feedback.textContent = '';
+    input.removeAttribute('aria-invalid');
+    const { title, message } = validateTitle(input.value);
+    if (message) {
+      input.setAttribute('aria-invalid', 'true');
+      error.textContent = message;
+      input.focus();
+      return;
+    }
+
+    let tasks;
+    try {
+      tasks = saveTask(title);
+    } catch {
+      error.textContent = 'Could not save the task. Try again.';
+      input.focus();
+      return;
+    }
+
+    renderTasks(tasks);
+    input.value = '';
+    feedback.textContent = 'Task added.';
+    input.focus();
+  });
+</script>
