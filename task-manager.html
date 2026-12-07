@@ -41,7 +41,8 @@
   <section aria-labelledby="tasks-heading">
     <h2 id="tasks-heading">Tasks</h2>
     <p id="empty" hidden>No tasks yet.</p>
-    <p id="load-error" role="alert" hidden>Could not load tasks. Reload the page to try again.</p>
+    <p id="load-error" role="alert" hidden></p>
+    <button id="reset-tasks" type="button" hidden>Reset local tasks</button>
     <ul id="tasks"></ul>
   </section>
 </main>
@@ -55,6 +56,15 @@
   const empty = document.querySelector('#empty');
   const loadError = document.querySelector('#load-error');
 
+  const resetButton = document.querySelector('#reset-tasks');
+
+  class InvalidTaskData extends Error {
+    constructor(raw) {
+      super('Invalid stored task list');
+      this.raw = raw;
+    }
+  }
+
   function validateTitle(value) {
     const title = value.trim();
     if (!title) return { message: 'Enter a task title.' };
@@ -67,11 +77,16 @@
   function readTasks() {
     const stored = localStorage.getItem(storageKey);
     if (stored === null) return [];
-    const tasks = JSON.parse(stored);
+    let tasks;
+    try {
+      tasks = JSON.parse(stored);
+    } catch {
+      throw new InvalidTaskData(stored);
+    }
     if (!Array.isArray(tasks) || !tasks.every(task =>
       task && typeof task.title === 'string' && task.status === 'To Do'
     )) {
-      throw new Error('Invalid stored task list');
+      throw new InvalidTaskData(stored);
     }
     return tasks;
   }
@@ -96,13 +111,50 @@
     }));
     empty.hidden = tasks.length > 0;
     loadError.hidden = true;
+    resetButton.hidden = true;
   }
 
-  try {
-    renderTasks(readTasks());
-  } catch {
-    loadError.hidden = false;
+  function refreshTasks() {
+    try {
+      renderTasks(readTasks());
+    } catch (failure) {
+      const corrupted = failure instanceof InvalidTaskData;
+      loadError.textContent = corrupted
+        ? 'Saved task data is damaged. You can reset your local tasks to continue.'
+        : 'Could not load tasks. Reload the page to try again.';
+      loadError.hidden = false;
+      resetButton.hidden = !corrupted;
+    }
   }
+
+  resetButton.addEventListener('click', () => {
+    try {
+      readTasks();
+    } catch (failure) {
+      if (failure instanceof InvalidTaskData) {
+        if (!window.confirm('Delete the damaged local task list? This cannot be undone.')) return;
+        try {
+          // Another tab may have repaired or replaced the list while the dialog was open.
+          if (localStorage.getItem(storageKey) === failure.raw) {
+            localStorage.removeItem(storageKey);
+          }
+        } catch {
+          loadError.textContent = 'Could not reset local tasks. Try again.';
+          return;
+        }
+      }
+    }
+    refreshTasks();
+    if (resetButton.hidden) input.focus();
+  });
+
+  window.addEventListener('storage', event => {
+    if (event.storageArea === localStorage && (event.key === storageKey || event.key === null)) {
+      refreshTasks();
+    }
+  });
+
+  refreshTasks();
 
   form.addEventListener('submit', event => {
     event.preventDefault();
